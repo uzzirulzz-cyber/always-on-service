@@ -94,14 +94,14 @@ jobs:
           if [ -f pnpm-lock.yaml ]; then
             corepack enable
             pnpm install --frozen-lockfile
-            node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)" && pnpm test || echo "No Node test script configured."
+            if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then pnpm test; else echo "No Node test script configured."; fi
           elif [ -f yarn.lock ]; then
             corepack enable
             yarn install --frozen-lockfile
-            node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)" && yarn test || echo "No Node test script configured."
+            if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then yarn test; else echo "No Node test script configured."; fi
           elif [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
             npm ci
-            node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)" && npm test || echo "No Node test script configured."
+            if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then npm test; else echo "No Node test script configured."; fi
           else
             npm install
             npm test --if-present
