@@ -1,0 +1,161 @@
+name: PlayBeat Portfolio Reusable CI
+
+on:
+  workflow_call:
+    inputs:
+      timeout_minutes:
+        description: Maximum runtime for the test job
+        required: false
+        type: number
+        default: 30
+  workflow_dispatch:
+    inputs:
+      timeout_minutes:
+        description: Maximum runtime for the test job
+        required: false
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portfolio-ci-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Detect, install and test
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout_minutes || 30 }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout caller repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Detect project runtimes
+        id: detect
+        shell: bash
+        run: |
+          echo "node=$([ -f package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "python=$([ -f pyproject.toml ] || [ -f requirements.txt ] || find . -maxdepth 2 -name '*.py' -print -quit | grep -q . && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "go=$([ -f go.mod ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "rust=$([ -f Cargo.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "dotnet=$(find . -maxdepth 3 \( -name '*.sln' -o -name '*.csproj' \) -print -quit | grep -q . && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "java=$([ -f pom.xml ] || [ -f build.gradle ] || [ -f build.gradle.kts ] || echo false)" >> "$GITHUB_OUTPUT"
+          echo "php=$([ -f composer.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        if: steps.detect.outputs.node == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Python
+        if: steps.detect.outputs.python == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Go
+        if: steps.detect.outputs.go == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up .NET
+        if: steps.detect.outputs.dotnet == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Install Java
+        if: steps.detect.outputs.java == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install PHP
+        if: steps.detect.outputs.php == 'true'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer
+
+      - name: Run Node.js tests
+        if: steps.detect.outputs.node == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f pnpm-lock.yaml ]; then
+            corepack enable
+            pnpm install --frozen-lockfile
+            pnpm test --if-present
+          elif [ -f yarn.lock ]; then
+            corepack enable
+            yarn install --frozen-lockfile
+            yarn test --if-present
+          elif [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
+            npm ci
+            npm test --if-present
+          else
+            npm install
+            npm test --if-present
+          fi
+
+      - name: Run Python tests
+        if: steps.detect.outputs.python == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+          if [ -f requirements-dev.txt ]; then python -m pip install -r requirements-dev.txt; fi
+          if [ -f pyproject.toml ]; then
+            python -m pip install -e . || true
+          fi
+          if find . -maxdepth 4 \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit | grep -q .; then
+            python -m pip install pytest
+            python -m pytest -q
+          else
+            python -m unittest discover -v
+          fi
+
+      - name: Run Go tests
+        if: steps.detect.outputs.go == 'true'
+        run: go test ./...
+
+      - name: Run Rust tests
+        if: steps.detect.outputs.rust == 'true'
+        run: cargo test --locked
+
+      - name: Run .NET tests
+        if: steps.detect.outputs.dotnet == 'true'
+        run: dotnet test --verbosity minimal
+
+      - name: Run Java tests
+        if: steps.detect.outputs.java == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f ./mvnw ]; then chmod +x ./mvnw && ./mvnw -B test
+          elif [ -f pom.xml ]; then mvn -B test
+          elif [ -f ./gradlew ]; then chmod +x ./gradlew && ./gradlew test
+          else gradle test
+          fi
+
+      - name: Run PHP tests
+        if: steps.detect.outputs.php == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          composer install --no-interaction --prefer-dist
+          composer run-script test --no-interaction
+
+      - name: Report unsupported or manifest-free repository
+        if: steps.detect.outputs.node != 'true' && steps.detect.outputs.python != 'true' && steps.detect.outputs.go != 'true' && steps.detect.outputs.rust != 'true' && steps.detect.outputs.dotnet != 'true' && steps.detect.outputs.java != 'true' && steps.detect.outputs.php != 'true'
+        run: echo "No supported project manifest detected. No test command was run."
