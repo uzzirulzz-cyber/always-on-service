@@ -1,0 +1,227 @@
+name: PlayBeat Portfolio Reusable CI
+
+on:
+  workflow_call:
+    inputs:
+      timeout_minutes:
+        description: Maximum runtime for the test job
+        required: false
+        type: number
+        default: 30
+  workflow_dispatch:
+    inputs:
+      timeout_minutes:
+        description: Maximum runtime for the test job
+        required: false
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portfolio-ci-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Detect, install and test
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout_minutes || 30 }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout caller repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Initialize evidence record
+        shell: bash
+        run: |
+          mkdir -p test-evidence
+          {
+            echo "repository=${GITHUB_REPOSITORY}"
+            echo "ref=${GITHUB_REF}"
+            echo "commit=${GITHUB_SHA}"
+            echo "run_id=${GITHUB_RUN_ID}"
+            echo "run_attempt=${GITHUB_RUN_ATTEMPT}"
+            echo "started_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } | tee test-evidence/run-metadata.txt
+
+      - name: Detect project runtimes
+        id: detect
+        shell: bash
+        run: |
+          if [ -f package.json ]; then echo "node=true" >> "$GITHUB_OUTPUT"; else echo "node=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -f pyproject.toml ] || [ -f requirements.txt ] || find . -maxdepth 2 -name '*.py' -print -quit | grep -q .; then echo "python=true" >> "$GITHUB_OUTPUT"; else echo "python=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -f go.mod ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -f Cargo.toml ]; then echo "rust=true" >> "$GITHUB_OUTPUT"; else echo "rust=false" >> "$GITHUB_OUTPUT"; fi
+          if find . -maxdepth 3 \( -name '*.sln' -o -name '*.csproj' \) -print -quit | grep -q .; then echo "dotnet=true" >> "$GITHUB_OUTPUT"; else echo "dotnet=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -f pom.xml ] || [ -f build.gradle ] || [ -f build.gradle.kts ]; then echo "java=true" >> "$GITHUB_OUTPUT"; else echo "java=false" >> "$GITHUB_OUTPUT"; fi
+          if [ -f composer.json ]; then echo "php=true" >> "$GITHUB_OUTPUT"; else echo "php=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Set up Node.js
+        if: steps.detect.outputs.node == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Set up Python
+        if: steps.detect.outputs.python == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Go
+        if: steps.detect.outputs.go == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up .NET
+        if: steps.detect.outputs.dotnet == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Set up Java
+        if: steps.detect.outputs.java == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up PHP
+        if: steps.detect.outputs.php == 'true'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer
+
+      - name: Run Node.js tests
+        if: steps.detect.outputs.node == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee test-evidence/node.log) 2>&1
+          if [ -f pnpm-lock.yaml ]; then
+            corepack enable
+            pnpm install --frozen-lockfile
+            if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then
+              if find . -path './node_modules' -prune -o -path './.git' -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' -o -path './test/*' -o -path './tests/*' \) -print -quit | grep -q .; then
+                pnpm test
+              else
+                echo "No Node test files detected; configured test script skipped."
+              fi
+            else
+              echo "No Node test script configured."
+            fi
+          elif [ -f yarn.lock ]; then
+            corepack enable
+            yarn install --frozen-lockfile
+            if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then
+              if find . -path './node_modules' -prune -o -path './.git' -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' -o -path './test/*' -o -path './tests/*' \) -print -quit | grep -q .; then
+                yarn test
+              else
+                echo "No Node test files detected; configured test script skipped."
+              fi
+            else
+              echo "No Node test script configured."
+            fi
+          else
+            if [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then npm ci; else npm install; fi
+            if node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)"; then
+              if find . -path './node_modules' -prune -o -path './.git' -prune -o -type f \( -name '*.test.*' -o -name '*.spec.*' -o -path './test/*' -o -path './tests/*' \) -print -quit | grep -q .; then
+                npm test
+              else
+                echo "No Node test files detected; configured test script skipped."
+              fi
+            else
+              echo "No Node test script configured."
+            fi
+          fi
+
+      - name: Run Python tests
+        if: steps.detect.outputs.python == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee test-evidence/python.log) 2>&1
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+          if [ -f requirements-dev.txt ]; then python -m pip install -r requirements-dev.txt; fi
+          if [ -f pyproject.toml ] && grep -q '^\[build-system\]' pyproject.toml; then python -m pip install -e .; fi
+          if [ -f scripts/test_sa_adsense.py ] && grep -q "SA_PATH = Path" scripts/test_sa_adsense.py; then
+            credential_path=$(sed -n "s/.*Path('\([^']*\)').*/\1/p" scripts/test_sa_adsense.py | head -n 1)
+          else
+            credential_path=""
+          fi
+          if [ -n "$credential_path" ] && [ ! -f "$credential_path" ]; then
+            echo "Skipping scripts/test_sa_adsense.py: external service-account credential is not mounted."
+            if find . -maxdepth 5 \( -name 'test_*.py' -o -name '*_test.py' \) ! -path './scripts/test_sa_adsense.py' -print -quit | grep -q .; then
+              python -m pip install pytest
+              python -m pytest -q --ignore=scripts/test_sa_adsense.py
+            else
+              echo "No runnable Python test files detected; credential-dependent integration test skipped."
+            fi
+          elif find . -maxdepth 5 \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit | grep -q .; then
+            python -m pip install pytest
+            python -m pytest -q
+          else
+            echo "No Python test files detected."
+          fi
+
+      - name: Run Go tests
+        if: steps.detect.outputs.go == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee test-evidence/go.log) 2>&1
+          go test ./...
+
+      - name: Run Rust tests
+        if: steps.detect.outputs.rust == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee test-evidence/rust.log) 2>&1
+          cargo test
+
+      - name: Run .NET tests
+        if: steps.detect.outputs.dotnet == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee test-evidence/dotnet.log) 2>&1
+          dotnet test --verbosity minimal
+
+      - name: Run Java tests
+        if: steps.detect.outputs.java == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee test-evidence/java.log) 2>&1
+          if [ -f ./mvnw ]; then chmod +x ./mvnw && ./mvnw -B test
+          elif [ -f pom.xml ]; then mvn -B test
+          elif [ -f ./gradlew ]; then chmod +x ./gradlew && ./gradlew test
+          else gradle test
+          fi
+
+      - name: Run PHP tests
+        if: steps.detect.outputs.php == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee test-evidence/php.log) 2>&1
+          composer install --no-interaction --prefer-dist
+          if composer run-script --list | grep -Eq '^[[:space:]]+test([[:space:]]|$)'; then composer run-script test --no-interaction; else echo "No Composer test script configured."; fi
+
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portfolio-test-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-evidence/
+          if-no-files-found: warn
+          retention-days: 90
