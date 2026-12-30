@@ -6,7 +6,7 @@
 ## Shared infrastructure
 
 - Reusable CI workflows are hosted in this repository.
-- The current onboarding template references `portfolio-reusable-ci-v3.yml` pinned to commit `6146cf5c1cdf28169b0eea366a22384826dbc48d`.
+- The current onboarding template references `portfolio-reusable-ci-v4.yml` pinned to commit `1fa66a5f51f5cf6a76f058a09f7d0fbbddf70b18`. v4 uses a read-only token for a direct no-submodule fetch, avoiding malformed `.gitmodules` checkout failures.
 - Runtime detection covers Node.js, Python, Go, Rust, .NET, Java and PHP.
 - Node.js uses Node 24 in v3.
 - Jobs run on ephemeral GitHub-hosted Ubuntu runners with read-only repository permissions and no application secrets.
@@ -50,7 +50,7 @@
 
 1. `digitalworld`: `npm ci` fails because required packages are missing from the committed lockfile.
 2. `automotive-marketplace-IIfg`: `npm ci` fails because platform-specific packages are missing from the committed lockfile.
-3. `playbeat-new-b`: checkout fails on malformed submodule metadata for path `playbeat-new-b`; disabling submodule checkout did not clear the failure. Repository Git metadata needs repair.
+3. `playbeat-new-b`: the v3 checkout still failed on malformed submodule metadata for path `playbeat-new-b`. A v4 direct fetch without submodules has been installed; its verification run is pending.
 4. Existing workflow files that prevented a same-path create operation still need inspection and safe integration where they do not already call the shared workflow.
 
 ## Evidence policy
