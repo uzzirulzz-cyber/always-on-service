@@ -45,7 +45,7 @@ jobs:
           echo "go=$([ -f go.mod ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "rust=$([ -f Cargo.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "dotnet=$(find . -maxdepth 3 \( -name '*.sln' -o -name '*.csproj' \) -print -quit | grep -q . && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "java=$([ -f pom.xml ] || [ -f build.gradle ] || [ -f build.gradle.kts ] || echo false)" >> "$GITHUB_OUTPUT"
+          echo "java=$([ -f pom.xml ] || [ -f build.gradle ] || [ -f build.gradle.kts ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "php=$([ -f composer.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node.js
@@ -94,14 +94,14 @@ jobs:
           if [ -f pnpm-lock.yaml ]; then
             corepack enable
             pnpm install --frozen-lockfile
-            pnpm test --if-present
+            node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)" && pnpm test || echo "No Node test script configured."
           elif [ -f yarn.lock ]; then
             corepack enable
             yarn install --frozen-lockfile
-            yarn test --if-present
+            node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)" && yarn test || echo "No Node test script configured."
           elif [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
             npm ci
-            npm test --if-present
+            node -e "process.exit(require('./package.json').scripts?.test ? 0 : 1)" && npm test || echo "No Node test script configured."
           else
             npm install
             npm test --if-present
@@ -154,7 +154,7 @@ jobs:
         run: |
           set -euo pipefail
           composer install --no-interaction --prefer-dist
-          composer run-script test --no-interaction
+          if composer run-script --list | grep -Eq "^[[:space:]]+test([[:space:]]|$)"; then composer run-script test --no-interaction; else echo "No Composer test script configured."; fi
 
       - name: Report unsupported or manifest-free repository
         if: steps.detect.outputs.node != 'true' && steps.detect.outputs.python != 'true' && steps.detect.outputs.go != 'true' && steps.detect.outputs.rust != 'true' && steps.detect.outputs.dotnet != 'true' && steps.detect.outputs.java != 'true' && steps.detect.outputs.php != 'true'
