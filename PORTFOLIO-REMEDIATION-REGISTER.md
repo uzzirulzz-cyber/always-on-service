@@ -48,9 +48,9 @@
 
 ## Remaining technical blockers
 
-1. `digitalworld`: `npm ci` fails because required packages are missing from the committed lockfile.
+1. `digitalworld`: `npm ci` fails because required packages are missing from the committed lockfile. A temporary branch `ci/regenerate-npm-lockfile` is running `npm install --package-lock-only` and uploading the regenerated lockfile as an artifact; verification is pending.
 2. `automotive-marketplace-IIfg`: `npm ci` fails because platform-specific packages are missing from the committed lockfile.
-3. `playbeat-new-b`: the v3 checkout still failed on malformed submodule metadata for path `playbeat-new-b`. A v4 direct fetch without submodules has been installed; its verification run is pending.
+3. `playbeat-new-b`: v4 direct fetch now checks out the repository successfully without submodules. The backend Jest command found zero tests and exited non-zero; PR #2 adds `--passWithNoTests` so the frontend suite can continue. The PR rerun is pending.
 4. Existing workflow files that prevented a same-path create operation still need inspection and safe integration where they do not already call the shared workflow.
 
 ## Evidence policy
