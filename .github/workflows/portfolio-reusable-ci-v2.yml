@@ -128,17 +128,22 @@ jobs:
           if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
           if [ -f requirements-dev.txt ]; then python -m pip install -r requirements-dev.txt; fi
           if [ -f pyproject.toml ] && grep -q '^\[build-system\]' pyproject.toml; then python -m pip install -e .; fi
-          if find . -maxdepth 5 \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit | grep -q .; then
-            python -m pip install pytest
-            ignore_args=()
-            if [ -f scripts/test_sa_adsense.py ] && grep -q "SA_PATH = Path" scripts/test_sa_adsense.py; then
-              credential_path=$(sed -n "s/.*Path('\([^']*\)').*/\1/p" scripts/test_sa_adsense.py | head -n 1)
-              if [ -n "$credential_path" ] && [ ! -f "$credential_path" ]; then
-                echo "Skipping scripts/test_sa_adsense.py: external service-account credential is not mounted."
-                ignore_args+=(--ignore=scripts/test_sa_adsense.py)
-              fi
+          if [ -f scripts/test_sa_adsense.py ] && grep -q "SA_PATH = Path" scripts/test_sa_adsense.py; then
+            credential_path=$(sed -n "s/.*Path('\([^']*\)').*/\1/p" scripts/test_sa_adsense.py | head -n 1)
+          else
+            credential_path=""
+          fi
+          if [ -n "$credential_path" ] && [ ! -f "$credential_path" ]; then
+            echo "Skipping scripts/test_sa_adsense.py: external service-account credential is not mounted."
+            if find . -maxdepth 5 \( -name 'test_*.py' -o -name '*_test.py' \) ! -path './scripts/test_sa_adsense.py' -print -quit | grep -q .; then
+              python -m pip install pytest
+              python -m pytest -q --ignore=scripts/test_sa_adsense.py
+            else
+              echo "No runnable Python test files detected; credential-dependent integration test skipped."
             fi
-            python -m pytest -q "${ignore_args[@]}"
+          elif find . -maxdepth 5 \( -name 'test_*.py' -o -name '*_test.py' \) -print -quit | grep -q .; then
+            python -m pip install pytest
+            python -m pytest -q
           else
             echo "No Python test files detected."
           fi
