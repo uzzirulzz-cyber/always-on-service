@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   portfolio-ci:
-    uses: uzzirulzz-cyber/always-on-service/.github/workflows/portfolio-reusable-ci-v2.yml@1a73bfe630be179df30097b48bb50297195239f0
+    uses: uzzirulzz-cyber/always-on-service/.github/workflows/portfolio-reusable-ci-v2.yml@253b7e5bc767b2c1f42285b9d6b90bc0f803ac4b
     with:
       timeout_minutes: 30
 ```
